@@ -379,12 +379,14 @@ function pintarPele(malha,ossos){
   }
   malha.geometry.setAttribute('color',new THREE.BufferAttribute(cores,3));
 }
-function carregarModelo(h,lado){
-  new GLTFLoader().load(`https://cdn.jsdelivr.net/npm/@webxr-input-profiles/assets@1.0.19/dist/profiles/generic-hand/${lado}.glb`,gltf=>{
+const FONTES=['https://cdn.jsdelivr.net/npm/@webxr-input-profiles/assets@1.0/dist/profiles/generic-hand/',
+  'https://cdn.jsdelivr.net/npm/@webxr-input-profiles/assets@1.0.17/dist/profiles/generic-hand/'];
+function carregarModelo(h,lado,fonte=0){
+  new GLTFLoader().load(FONTES[fonte]+lado+'.glb',gltf=>{
     const raiz=gltf.scene, ossos={};
     const nomes=['wrist'];
     DEDOS.forEach((d,i)=>(i?['metacarpal','phalanx-proximal','phalanx-intermediate','phalanx-distal','tip']:['metacarpal','phalanx-proximal','phalanx-distal','tip']).forEach(n=>nomes.push(d+'-'+n)));
-    for(const n of nomes){ossos[n]=raiz.getObjectByName(n); if(!ossos[n])return}
+    for(const n of nomes){ossos[n]=raiz.getObjectByName(n); if(!ossos[n]){aviso('Mão realista incompatível: falta '+n);return}}
     raiz.updateMatrixWorld(true);
     raiz.traverse(o=>{if(o.isSkinnedMesh){o.frustumCulled=false;pintarPele(o,ossos);o.material=pele}});
     for(const d of DEDOS){
@@ -392,7 +394,7 @@ function carregarModelo(h,lado){
       ossos[d+'-tip'].add(u);
     }
     raiz.visible=false; h.grupo.add(raiz); h.modelo[lado]={raiz,ossos};
-  },undefined,()=>aviso('Não deu para baixar a mão realista'));
+  },undefined,e=>{if(fonte+1<FONTES.length)carregarModelo(h,lado,fonte+1); else aviso('Não deu para baixar a mão realista: '+(e?.message||'sem conexão'))});
 }
 const vx=new THREE.Vector3(), vy=new THREE.Vector3(), vz=new THREE.Vector3(), base4=new THREE.Matrix4();
 // no WebXR: -Z aponta para a ponta do dedo e +Y para as costas da mão
@@ -529,7 +531,7 @@ async function iniciarMao(){
     runningMode:'VIDEO',numHands:+$('maos').value,minHandDetectionConfidence:.35,minHandPresenceConfidence:.25,minTrackingConfidence:.25});
   try{detector=await HandLandmarker.createFromOptions(fs,opc('GPU'))}
   catch{detector=await HandLandmarker.createFromOptions(fs,opc('CPU'))}
-  aviso('');
+  if(!$('aviso').textContent.startsWith('Mão')&&!$('aviso').textContent.startsWith('Não deu'))aviso('');
 }
 function rastrear(t){
   if(!detector||video.currentTime===ultimo) return;
