@@ -32,7 +32,11 @@ input{accent-color:#7ee8fa}
 <div id="cfg" class="tela oculto" style="justify-content:safe center">
   <label>Mão visível<select id="braco"><option value="mao">Só a mão</option><option value="pulso">Mão até o pulso</option></select></label>
   <label>Cor da pele<select id="pele"><option value="#f1c9a5">Muito clara</option><option value="#dca27c">Clara</option><option value="#c08465" selected>Média</option><option value="#9c6644">Morena</option><option value="#70442d">Escura</option><option value="#4a2c20">Muito escura</option></select></label>
-  <label>Rastrear<select id="maos"><option value="1">1 mão (mais rápido)</option><option value="2">2 mãos</option></select></label>
+  <label>Rastrear<select id="maos"><option value="1">1 mão (mais rápido)</option><option value="2" selected>2 mãos</option></select></label>
+  <!-- [MÃOS] novas opções -->
+  <label>Desempenho do rastreamento<select id="taxa"><option value="30" selected>Equilibrado</option><option value="20">Leve (celular fraco)</option><option value="60">Máximo</option></select></label>
+  <label>Câmera<select id="camera"><option value="environment" selected>Traseira (VR Box)</option><option value="user">Frontal (só teste, sem VR Box)</option></select></label>
+  <label>Mostrar nome do gesto<select id="verGesto"><option value="1" selected>Sim</option><option value="0">Não</option></select></label>
   <label>Gráficos<select id="graficos"><option value="0">Baixo</option><option value="1" selected>Médio</option><option value="2">Alto</option></select></label>
   <label>Cenário<select id="cenario"><option value="0">Floresta</option><option value="1">Pôr do sol</option><option value="2">Noite estrelada</option><option value="3">Neve</option></select></label>
   <label>Modo<select id="vr"><option value="1">VR Box (tela dividida)</option><option value="0">Tela inteira (teste)</option></select></label>
@@ -56,7 +60,7 @@ const $=id=>document.getElementById(id);
 const aviso=t=>$('aviso').textContent=t;
 
 // ---------- configurações ----------
-for(const id of ['graficos','cenario','braco','maos','vr','suave','dist','prof','sensor','pele']){
+for(const id of ['graficos','cenario','braco','maos','vr','suave','dist','prof','sensor','pele','taxa','camera','verGesto']){
   try{const v=localStorage.getItem(id); if(v!==null) $(id).value=v;}catch{}
   $(id).onchange=()=>{try{localStorage.setItem(id,$(id).value)}catch{}};
 }
@@ -343,15 +347,16 @@ function fisica(dt){
     const w=h.p.map(v=>cam.localToWorld(v.clone()));
     h.vel=w.map((v,i)=>h.w?v.clone().sub(h.w[i]).divideScalar(dt).clampLength(0,4):new THREE.Vector3());
     h.w=w;
-    const aperta=h.pinca!==0, meio=w[4].clone().add(w[8]).multiplyScalar(.5);
+    const punho=h.gesto==='fechada'; // [MÃOS]
+    const aperta=punho||h.pinca!==0, meio=punho?w[9].clone():w[4].clone().add(w[8]).multiplyScalar(.5);
     if(aperta&&!h.apertou){
-      const perto=objetos.filter(o=>!maos.some(m=>m.segura===o)&&o.m.position.distanceTo(meio)<o.raio+.07)
+      const perto=objetos.filter(o=>!maos.some(m=>m.segura===o)&&o.m.position.distanceTo(meio)<o.raio+(punho?.09:.07))
         .sort((a,b)=>a.m.position.distanceTo(meio)-b.m.position.distanceTo(meio))[0];
       if(perto){h.segura=perto;h.arremesso=new THREE.Vector3()}
     }
     h.apertou=aperta;
     if(h.segura){
-      if(aperta){h.pinca=-1; h.segura.m.position.copy(meio); h.arremesso.lerp(h.vel[8],.35); h.segura.v.set(0,0,0); h.segura.chao=0}
+      if(aperta){h.pinca=-1; h.segura.m.position.copy(meio); h.arremesso.lerp(h.vel[punho?9:8],.35); h.segura.v.set(0,0,0); h.segura.chao=0}
       else{h.segura.v.copy(h.arremesso).multiplyScalar(1.8); h.segura=null}
     }
   }
@@ -515,7 +520,7 @@ function novaMao(){
   const pg=new THREE.BufferGeometry(); pg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(45),3));
   const palma=add(pg); palma.material=cinza.clone(); palma.material.side=THREE.DoubleSide; palma.material.flatShading=true;
   const h={perdida:false,direita:0,modelo:{},qVisto:new THREE.Quaternion(),posVisto:new THREE.Vector3(),grupo,palma,juntas:Array.from({length:21},()=>add(esf)),ossos:OSSOS.map(()=>add(cil)),pulso:add(cil),ponta:add(esf),
-    p:Array.from({length:21},()=>new THREE.Vector3()),filtros:Array.from({length:63},()=>new Euro()),visto:-9,alvo:Array.from({length:21},()=>new THREE.Vector3()),mira:criaMira(),pinca:0,fz:new Euro(),apertando:false,antes:null,z:1};
+    p:Array.from({length:21},()=>new THREE.Vector3()),filtros:Array.from({length:63},()=>new Euro()),visto:-9,alvo:Array.from({length:21},()=>new THREE.Vector3()),mira:criaMira(),pinca:0,fz:new Euro(),apertando:false,antes:null,z:1,gesto:'',candidato:'',desde:0,rotulo:criaRotulo(grupo)};
   carregarModelo(h,'left'); carregarModelo(h,'right');
   return h;
 }
@@ -530,8 +535,9 @@ function atualizar(h,lm,wl,vw,vh,t){
     m+=Math.hypot(wl[a].x-wl[b].x,wl[a].y-wl[b].y);
   }
   const z0=h.fz.f(THREE.MathUtils.clamp(foco*m/px,.15,1)*($('prof').value/100),t,.8,4,0);
+  const zf=frontal?THREE.MathUtils.clamp(1-z0,.25,.75):z0; // [MÃOS]
   for(let i=0;i<21;i++){
-    const z=z0+wl[i].z-wl[0].z;
+    const z=zf+wl[i].z-wl[0].z;
     const v=[(lm[i].x-.5)*vw*z/foco, -(lm[i].y-.5)*vh*z/foco, -z];
     h.alvo[i].set(...v.map((n,k)=>h.filtros[i*3+k].f(n,t)));
   }
@@ -557,6 +563,41 @@ function desenhar(h){
   }
 }
 
+// ---------- [MÃOS] gestos ----------
+function lerGesto(h){
+  const p=h.p, d=i=>p[0].distanceTo(p[i]);
+  const esticados=[8,12,16,20].map(i=>d(i)>d(i-2)*1.15);
+  if([8,12,16,20].every(i=>d(i)<d(i-3)*1.25)) return 'fechada';
+  if(p[4].distanceTo(p[8])<d(9)*(h.gesto==='pinça'?.4:.28)) return 'pinça';
+  if(esticados[0]&&!esticados[1]&&!esticados[2]&&!esticados[3]) return 'apontando';
+  if(esticados.every(Boolean)) return 'aberta';
+  return '';
+}
+function atualizarGesto(h,t){
+  const novo=h.grupo.visible&&!h.perdida?lerGesto(h):'';
+  if(novo!==h.candidato){h.candidato=novo;h.desde=t}
+  // só aceita depois de 0,1 s, para não piscar
+  if(novo!==h.gesto&&(!novo||t-h.desde>.1)){
+    h.gesto=novo; desenharRotulo(h);
+    // para usar em outros jogos: addEventListener('gesto', e => e.detail)
+    dispatchEvent(new CustomEvent('gesto',{detail:{mao:h.direita>=0?'direita':'esquerda',gesto:novo}}));
+  }
+  h.rotulo.visible=!!h.gesto&&$('verGesto').value==='1';
+  if(h.rotulo.visible)h.rotulo.position.copy(h.p[0]).y-=.045;
+}
+function criaRotulo(grupo){
+  const c=document.createElement('canvas'); c.width=256; c.height=64;
+  const tx=new THREE.CanvasTexture(c); tx.colorSpace=THREE.SRGBColorSpace;
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tx,depthTest:false,fog:false}));
+  s.scale.set(.08,.02,1); s.visible=false; grupo.add(s); return s;
+}
+function desenharRotulo(h){
+  const tx=h.rotulo.material.map, c=tx.image.getContext('2d');
+  c.fillStyle='#171a38'; c.fillRect(0,0,256,64);
+  c.fillStyle='#fff'; c.font='bold 36px system-ui'; c.textAlign='center'; c.textBaseline='middle';
+  c.fillText(h.gesto,128,34); tx.needsUpdate=true;
+}
+
 // ---------- toque com o indicador ----------
 const ponta=new THREE.Vector3();
 function tocar(h,t){
@@ -564,7 +605,7 @@ function tocar(h,t){
   if(sumindo)return;
   if(h.perdida){h.z=0;h.pinca=0;h.apertando=false;h.antes=null;return}
   if(!h.grupo.visible){h.apertando=false;h.antes=null;h.z=1;h.pinca=0;return}
-  const pinca=h.p[4].distanceTo(h.p[8]) < h.p[0].distanceTo(h.p[9])*(h.pinca?.4:.28);
+  const pinca=h.gesto!=='fechada' && h.p[4].distanceTo(h.p[8]) < h.p[0].distanceTo(h.p[9])*(h.pinca?.4:.28);
   if(pinca){
     h.pinca||=t;
     if(h.pinca>0&&t-h.pinca>=5){abrir('menu');centralizar();h.pinca=-1}
@@ -589,12 +630,13 @@ function tocar(h,t){
 }
 
 // ---------- câmera + rastreamento ----------
-const video=$('video'); let detector, ultimo=-1, zoomCam=1;
+const video=$('video'); let detector, ultimo=-1, zoomCam=1, ultimaDet=0, frontal=false;
 async function iniciarMao(){
-  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'environment',width:{ideal:960},height:{ideal:720},frameRate:{ideal:60,min:24}}});
+  const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:$('camera').value,width:{ideal:$('taxa').value==='60'?960:640},height:{ideal:$('taxa').value==='60'?720:480},frameRate:{ideal:60,min:24}}});
   const faixa=s.getVideoTracks()[0], cap=faixa.getCapabilities?.()||{};
   if(cap.zoom&&cap.zoom.min<1){const z=Math.max(cap.zoom.min,.6); await faixa.applyConstraints({advanced:[{zoom:z}]}).then(()=>zoomCam=z).catch(()=>{})}
   if(cap.focusMode?.includes('continuous')) await faixa.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
+  frontal=faixa.getSettings?.().facingMode==='user'||$('camera').value==='user';
   video.srcObject=s; await video.play();
   aviso('Carregando o rastreamento da mão...');
   const fs=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
@@ -607,10 +649,17 @@ async function iniciarMao(){
 function rastrear(t){
   if(!detector||video.currentTime===ultimo) return;
   ultimo=video.currentTime;
-  if(usaCamera())olharCamera(); else ref=null;
+  if(usaCamera()&&!frontal)olharCamera(); else ref=null;
+  // [MÃOS] limita a detecção para não travar o desenho da cena
+  if(t-ultimaDet<1/+$('taxa').value-.004)return;
+  ultimaDet=t;
   const r=detector.detectForVideo(video,performance.now());
   const livres=new Set(maos);
   r.landmarks.forEach((lm,n)=>{
+    let wl=r.worldLandmarks[n];
+    if(frontal){ // [MÃOS] gira 180° para as mãos ficarem do lado certo
+      lm=lm.map(q=>({x:1-q.x,y:q.y,z:q.z})); wl=wl.map(q=>({x:-q.x,y:q.y,z:-q.z}));
+    }
     // mantém cada mão no mesmo "espaço" pela proximidade do pulso
     const x=lm[0].x,y=lm[0].y;
     const h=[...livres].sort((a,b)=>dist(a,x,y,t)-dist(b,x,y,t))[0];
@@ -619,7 +668,7 @@ function rastrear(t){
     h.caixa=[Math.min(...xs)-.05,Math.min(...ys)-.05,Math.max(...xs)+.05,Math.max(...ys)+.15];
     const rotulo=(r.handednesses||r.handedness)?.[n]?.[0]?.categoryName;
     if(rotulo)h.direita=THREE.MathUtils.clamp(h.direita+(rotulo==='Left'?1:-1),-5,5);
-    atualizar(h,lm,r.worldLandmarks[n],video.videoWidth,video.videoHeight,t);
+    atualizar(h,lm,wl,video.videoWidth,video.videoHeight,t);
     h.qVisto.copy(cam.quaternion); h.posVisto.copy(cam.position);
   });
 }
@@ -683,7 +732,7 @@ function quadro(){
   const t=performance.now()/1000, w=innerWidth, h=innerHeight;
   olhar(); cam.updateMatrixWorld();
   rastrear(t);
-  maos.forEach(m=>{m.grupo.visible=m.visto>0; m.perdida=m.grupo.visible&&t-m.visto>.2; if(m.grupo.visible&&!m.perdida)desenhar(m); ancorar(m,0); tocar(m,t)});
+  maos.forEach(m=>{m.grupo.visible=m.visto>0; m.perdida=m.grupo.visible&&t-m.visto>.2; if(m.grupo.visible&&!m.perdida)desenhar(m); ancorar(m,0); atualizarGesto(m,t); tocar(m,t)});
   const seg=Math.max(0,...maos.map(m=>m.pinca>0?(t-m.pinca)/5:0));
   fisica(Math.min(t-antesT,.033)||.016); antesT=t;
   barra.visible=seg>0; barra.scale.x=Math.min(seg,1)||.001;
