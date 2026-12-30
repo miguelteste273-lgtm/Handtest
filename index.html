@@ -31,10 +31,12 @@ input{accent-color:#7ee8fa}
 </div>
 <div id="cfg" class="tela oculto" style="justify-content:safe center">
   <label>Mão visível<select id="braco"><option value="mao">Só a mão</option><option value="pulso">Mão até o pulso</option></select></label>
+  <label>Cor da pele<select id="pele"><option value="#f1c9a5">Muito clara</option><option value="#dca27c">Clara</option><option value="#c08465" selected>Média</option><option value="#9c6644">Morena</option><option value="#70442d">Escura</option><option value="#4a2c20">Muito escura</option></select></label>
   <label>Rastrear<select id="maos"><option value="1">1 mão (mais rápido)</option><option value="2">2 mãos</option></select></label>
   <label>Gráficos<select id="graficos"><option value="0">Baixo</option><option value="1" selected>Médio</option><option value="2">Alto</option></select></label>
   <label>Cenário<select id="cenario"><option value="0">Floresta</option><option value="1">Pôr do sol</option><option value="2">Noite estrelada</option><option value="3">Neve</option></select></label>
   <label>Modo<select id="vr"><option value="1">VR Box (tela dividida)</option><option value="0">Tela inteira (teste)</option></select></label>
+  <label>Olhar em volta<select id="sensor"><option value="auto">Automático</option><option value="giro">Giroscópio</option><option value="camera">Câmera (sem giroscópio)</option></select></label>
   <label>Suavidade da mão<input id="suave" type="range" min="0" max="10" value="5"></label>
   <label>Distância da tela<input id="dist" type="range" min="35" max="70" value="48"></label>
   <label>Profundidade da mão (ajuste se parecer longe ou perto)<input id="prof" type="range" min="60" max="150" value="100"></label>
@@ -44,21 +46,24 @@ input{accent-color:#7ee8fa}
 <div id="aviso"></div>
 <video id="video" playsinline muted class="oculto"></video>
 
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+import {GLTFLoader} from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
 import {FilesetResolver,HandLandmarker} from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
 
 const $=id=>document.getElementById(id);
 const aviso=t=>$('aviso').textContent=t;
 
 // ---------- configurações ----------
-for(const id of ['graficos','cenario','braco','maos','vr','suave','dist','prof']){
+for(const id of ['graficos','cenario','braco','maos','vr','suave','dist','prof','sensor','pele']){
   try{const v=localStorage.getItem(id); if(v!==null) $(id).value=v;}catch{}
   $(id).onchange=()=>{try{localStorage.setItem(id,$(id).value)}catch{}};
 }
 $('abrirCfg').onclick=()=>{$('menu').classList.add('oculto');$('cfg').classList.remove('oculto')};
 $('voltar').onclick=()=>{
   $('cfg').classList.add('oculto');
+  pintarMaos();
   if($('sair').classList.contains('oculto')){$('menu').classList.remove('oculto');return}
   abrir('menu'); cenario(); detector?.setOptions({numHands:+$('maos').value});
 };
@@ -257,7 +262,7 @@ function fisica(dt){
   }
   if(!mesa.visible)return;
   for(const h of maos){
-    if(!h.grupo.visible){h.w=null;h.segura=null;h.apertou=false;continue}
+    if(!h.grupo.visible||h.perdida){h.w=null;h.segura=null;h.apertou=false;continue}
     const w=h.p.map(v=>cam.localToWorld(v.clone()));
     h.vel=w.map((v,i)=>h.w?v.clone().sub(h.w[i]).divideScalar(dt).clampLength(0,4):new THREE.Vector3());
     h.w=w;
@@ -324,7 +329,7 @@ let ori=null;
 addEventListener('deviceorientation',e=>{if(e.alpha!==null)ori=e});
 const eu=new THREE.Euler(), q1=new THREE.Quaternion(-Math.SQRT1_2,0,0,Math.SQRT1_2), qs=new THREE.Quaternion(), Z=new THREE.Vector3(0,0,1);
 function olhar(){
-  if(!ori) return;
+  if(!ori||usaCamera()) return;
   const r=THREE.MathUtils.degToRad;
   eu.set(r(ori.beta),r(ori.alpha),-r(ori.gamma),'YXZ');
   cam.quaternion.setFromEuler(eu).multiply(q1).multiply(qs.setFromAxisAngle(Z,-r(screen.orientation?.angle??window.orientation??0)));
@@ -348,22 +353,101 @@ class Euro{
 
 // ---------- mãos ----------
 const OSSOS=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[9,10],[10,11],[11,12],[13,14],[14,15],[15,16],[0,17],[17,18],[18,19],[19,20],[5,9],[9,13],[13,17]];
-const cinza=mat(0x9a9da1), esf=new THREE.SphereGeometry(1,14,10), cil=new THREE.CylinderGeometry(1,1,1,12,1,true), Y=new THREE.Vector3(0,1,0);
+const cinza=new THREE.MeshStandardMaterial({color:0xc08465,roughness:.65}), esf=new THREE.SphereGeometry(1,14,10), cil=new THREE.CylinderGeometry(1,1,1,12,1,true), Y=new THREE.Vector3(0,1,0);
 const raio=i=>i===0?.019:i%4===0?.0075:i%4===1?.012:.0095;
 function osso(m,a,b,r){
   const d=b.clone().sub(a), l=d.length();
   m.position.copy(a).addScaledVector(d,.5); m.scale.set(r,l,r); m.quaternion.setFromUnitVectors(Y,d.normalize());
 }
 function criaMira(){const m=new THREE.Mesh(new THREE.RingGeometry(.004,.007,20),new THREE.MeshBasicMaterial({color:0xff5a36,depthTest:false}));m.renderOrder=2;m.visible=false;painel.add(m);return m}
+// ---------- mão realista (modelo com ossos do WebXR) ----------
+const DEDOS=['thumb','index-finger','middle-finger','ring-finger','pinky-finger'];
+const pele=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.6});
+const unha=new THREE.MeshStandardMaterial({color:0xd39a8c,roughness:.25});
+function pintarPele(malha,ossos){
+  const pos=malha.geometry.attributes.position, cores=new Float32Array(pos.count*3), v=new THREE.Vector3();
+  malha.updateWorldMatrix(true,false);
+  const pontas=DEDOS.map(d=>ossos[d+'-tip'].getWorldPosition(new THREE.Vector3()));
+  // tons relativos: a cor da pele vem do material
+  const base=new THREE.Color(1,1,1), rosa=new THREE.Color(1.08,.72,.72), escuro=new THREE.Color(.68,.62,.6), c=new THREE.Color();
+  for(let i=0;i<pos.count;i++){
+    v.fromBufferAttribute(pos,i).applyMatrix4(malha.matrixWorld);
+    const perto=Math.min(...pontas.map(q=>q.distanceTo(v)));
+    const mancha=Math.sin(v.x*610+Math.sin(v.y*430))*Math.sin(v.z*520+Math.sin(v.x*370));
+    c.copy(base).lerp(rosa,Math.max(0,1-perto/.028)*.6).lerp(escuro,Math.max(0,mancha)*.22);
+    c.toArray(cores,i*3);
+  }
+  malha.geometry.setAttribute('color',new THREE.BufferAttribute(cores,3));
+}
+function carregarModelo(h,lado){
+  new GLTFLoader().load(`https://cdn.jsdelivr.net/npm/@webxr-input-profiles/assets@1.0.19/dist/profiles/generic-hand/${lado}.glb`,gltf=>{
+    const raiz=gltf.scene, ossos={};
+    const nomes=['wrist'];
+    DEDOS.forEach((d,i)=>(i?['metacarpal','phalanx-proximal','phalanx-intermediate','phalanx-distal','tip']:['metacarpal','phalanx-proximal','phalanx-distal','tip']).forEach(n=>nomes.push(d+'-'+n)));
+    for(const n of nomes){ossos[n]=raiz.getObjectByName(n); if(!ossos[n])return}
+    raiz.updateMatrixWorld(true);
+    raiz.traverse(o=>{if(o.isSkinnedMesh){o.frustumCulled=false;pintarPele(o,ossos);o.material=pele}});
+    for(const d of DEDOS){
+      const u=new THREE.Mesh(esf,unha); u.position.set(0,.0058,.011); u.scale.set(d==='thumb'?.0062:.0048,.0018,.0085); u.rotation.x=-.08;
+      ossos[d+'-tip'].add(u);
+    }
+    raiz.visible=false; h.grupo.add(raiz); h.modelo[lado]={raiz,ossos};
+  },undefined,()=>aviso('Não deu para baixar a mão realista'));
+}
+const vx=new THREE.Vector3(), vy=new THREE.Vector3(), vz=new THREE.Vector3(), base4=new THREE.Matrix4();
+// no WebXR: -Z aponta para a ponta do dedo e +Y para as costas da mão
+function posar(osso,pos,de,ate,lateral,costas){
+  osso.position.copy(pos); vz.subVectors(de,ate).normalize();
+  if(costas){vy.copy(costas).addScaledVector(vz,-costas.dot(vz)).normalize();vx.crossVectors(vy,vz)}
+  else{vx.copy(lateral).addScaledVector(vz,-lateral.dot(vz)).normalize();vy.crossVectors(vz,vx)}
+  osso.quaternion.setFromRotationMatrix(base4.makeBasis(vx,vy,vz));
+}
+function moldar(h,m,direita){
+  const p=h.p, o=m.ossos;
+  // +X: do indicador para o mindinho na mão direita, o contrário na esquerda
+  const lateral=p[17].clone().sub(p[5]).multiplyScalar(direita?1:-1).normalize();
+  const frente=p[9].clone().sub(p[0]).normalize();
+  const costas=new THREE.Vector3().crossVectors(lateral,frente.clone().negate()).normalize();
+  const polegar=costas.clone().multiplyScalar(.4).addScaledVector(p[5].clone().sub(p[17]).normalize(),.9);
+  posar(o.wrist,p[0],p[0],p[9],lateral);
+  posar(o['thumb-metacarpal'],p[1],p[1],p[2],null,polegar);
+  posar(o['thumb-phalanx-proximal'],p[2],p[2],p[3],null,polegar);
+  posar(o['thumb-phalanx-distal'],p[3],p[3],p[4],null,polegar);
+  posar(o['thumb-tip'],p[4],p[3],p[4],null,polegar);
+  DEDOS.slice(1).forEach((d,i)=>{
+    const k=5+i*4, meta=p[0].clone().lerp(p[k],.3);
+    posar(o[d+'-metacarpal'],meta,meta,p[k],lateral);
+    ['phalanx-proximal','phalanx-intermediate','phalanx-distal'].forEach((n,j)=>posar(o[d+'-'+n],p[k+j],p[k+j],p[k+j+1],lateral));
+    posar(o[d+'-tip'],p[k+3],p[k+2],p[k+3],lateral);
+  });
+}
+// mão fora da câmera: fica parada no mesmo lugar do mundo
+const invQ=new THREE.Quaternion();
+function ancorar(h,offset){
+  h.grupo.position.set(offset,0,0); h.grupo.quaternion.identity();
+  if(!h.perdida)return;
+  invQ.copy(cam.quaternion).invert();
+  h.grupo.quaternion.copy(invQ).multiply(h.qVisto);
+  h.grupo.position.add(h.posVisto.clone().sub(cam.position).applyQuaternion(invQ));
+}
+function pintarMaos(){
+  const c=new THREE.Color($('pele').value);
+  pele.color.copy(c); pele.emissive.copy(c).multiplyScalar(.12); cinza.color.copy(c);
+  unha.color.copy(c).lerp(new THREE.Color(0xe8a9a0),.45);
+  for(const h of maos)h.palma.material.color.copy(c);
+}
 function novaMao(){
   const grupo=new THREE.Group(); cam.add(grupo); grupo.visible=false;
   const add=geo=>{const m=new THREE.Mesh(geo,cinza);m.frustumCulled=false;grupo.add(m);return m};
   const pg=new THREE.BufferGeometry(); pg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(45),3));
   const palma=add(pg); palma.material=cinza.clone(); palma.material.side=THREE.DoubleSide; palma.material.flatShading=true;
-  return {grupo,palma,juntas:Array.from({length:21},()=>add(esf)),ossos:OSSOS.map(()=>add(cil)),pulso:add(cil),ponta:add(esf),
+  const h={perdida:false,direita:0,modelo:{},qVisto:new THREE.Quaternion(),posVisto:new THREE.Vector3(),grupo,palma,juntas:Array.from({length:21},()=>add(esf)),ossos:OSSOS.map(()=>add(cil)),pulso:add(cil),ponta:add(esf),
     p:Array.from({length:21},()=>new THREE.Vector3()),filtros:Array.from({length:63},()=>new Euro()),visto:-9,alvo:Array.from({length:21},()=>new THREE.Vector3()),mira:criaMira(),pinca:0,fz:new Euro(),apertando:false,antes:null,z:1};
+  carregarModelo(h,'left'); carregarModelo(h,'right');
+  return h;
 }
 var maos=[novaMao(),novaMao()];
+pintarMaos();
 
 function atualizar(h,lm,wl,vw,vh,t){
   const foco=(vw/2)/Math.tan(THREE.MathUtils.degToRad(65/2))*zoomCam;
@@ -390,6 +474,10 @@ function desenhar(h){
   tri.forEach((i,k)=>at.setXYZ(k,p[i].x,p[i].y,p[i].z)); at.needsUpdate=true; h.palma.geometry.computeVertexNormals();
   const comPulso=$('braco').value==='pulso';
   h.pulso.visible=h.ponta.visible=comPulso;
+  const direita=h.direita>=0, m=h.modelo[direita?'right':'left'];
+  for(const lado in h.modelo)h.modelo[lado].raiz.visible=h.modelo[lado]===m;
+  h.palma.visible=!m; h.juntas.forEach(j=>j.visible=!m); h.ossos.forEach(o=>o.visible=!m);
+  if(m)moldar(h,m,direita);
   if(comPulso){
     const fim=p[0].clone().addScaledVector(p[0].clone().sub(p[9]).normalize(),.08);
     osso(h.pulso,p[0],fim,.027); h.ponta.position.copy(fim); h.ponta.scale.setScalar(.027);
@@ -401,7 +489,7 @@ const ponta=new THREE.Vector3();
 function tocar(h,t){
   h.mira.visible=false;
   if(sumindo)return;
-  if(h.grupo.visible&&t-h.visto>.2){h.z=0;h.antes=h.antes===false?false:null;return}
+  if(h.perdida){h.z=0;h.pinca=0;h.apertando=false;h.antes=null;return}
   if(!h.grupo.visible){h.apertando=false;h.antes=null;h.z=1;h.pinca=0;return}
   const pinca=h.p[4].distanceTo(h.p[8]) < h.p[0].distanceTo(h.p[9])*(h.pinca?.4:.28);
   if(pinca){
@@ -446,6 +534,7 @@ async function iniciarMao(){
 function rastrear(t){
   if(!detector||video.currentTime===ultimo) return;
   ultimo=video.currentTime;
+  if(usaCamera())olharCamera(); else ref=null;
   const r=detector.detectForVideo(video,performance.now());
   const livres=new Set(maos);
   r.landmarks.forEach((lm,n)=>{
@@ -453,10 +542,59 @@ function rastrear(t){
     const x=lm[0].x,y=lm[0].y;
     const h=[...livres].sort((a,b)=>dist(a,x,y,t)-dist(b,x,y,t))[0];
     livres.delete(h); h.uv=[x,y];
+    const xs=lm.map(q=>q.x), ys=lm.map(q=>q.y);
+    h.caixa=[Math.min(...xs)-.05,Math.min(...ys)-.05,Math.max(...xs)+.05,Math.max(...ys)+.15];
+    const rotulo=(r.handednesses||r.handedness)?.[n]?.[0]?.categoryName;
+    if(rotulo)h.direita=THREE.MathUtils.clamp(h.direita+(rotulo==='Left'?1:-1),-5,5);
     atualizar(h,lm,r.worldLandmarks[n],video.videoWidth,video.videoHeight,t);
+    h.qVisto.copy(cam.quaternion); h.posVisto.copy(cam.position);
   });
 }
-const dist=(h,x,y,t)=>h.uv&&t-h.visto<.8?Math.hypot(h.uv[0]-x,h.uv[1]-y):2;
+const dist=(h,x,y,t)=>h.uv?Math.hypot(h.uv[0]-x,h.uv[1]-y)+(t-h.visto<.8?0:2):6;
+
+// ---------- 3DoF pela câmera (para celular sem giroscópio) ----------
+const VW=96, VH=72, B=12, R=8;
+const tela2=document.createElement('canvas'); tela2.width=VW; tela2.height=VH;
+const g2=tela2.getContext('2d',{willReadFrequently:true});
+const qRef=new THREE.Quaternion(), dq=new THREE.Quaternion(), de=new THREE.Euler(0,0,0,'YXZ');
+let ref=null;
+const usaCamera=()=>$('sensor').value==='camera'||($('sensor').value==='auto'&&!ori);
+const mediana=v=>{v.sort((a,b)=>a-b);return v[v.length>>1]};
+// quanto a imagem andou (dx,dy) e girou (rot) entre os quadros a e b
+function movimento(a,b,tapado){
+  const pts=[];
+  for(let by=R;by+B<=VH-R;by+=B)for(let bx=R;bx+B<=VW-R;bx+=B){
+    if(tapado((bx+B/2)/VW,(by+B/2)/VH))continue;
+    let soma=0,soma2=0;
+    for(let y=0;y<B;y++)for(let x=0;x<B;x++){const v=a[(by+y)*VW+bx+x];soma+=v;soma2+=v*v}
+    if(soma2/(B*B)-(soma/(B*B))**2<40)continue; // parede lisa não serve
+    const sad=(dx,dy)=>{let e=0;for(let y=0;y<B;y++)for(let x=0;x<B;x++)e+=Math.abs(a[(by+y)*VW+bx+x]-b[(by+y+dy)*VW+bx+x+dx]);return e};
+    let mx=0,my=0,me=1e9;
+    for(let dy=-R;dy<=R;dy++)for(let dx=-R;dx<=R;dx++){const e=sad(dx,dy);if(e<me){me=e;mx=dx;my=dy}}
+    if(Math.abs(mx)===R||Math.abs(my)===R||me/(B*B)>25)continue;
+    const fino=(m,c,p)=>{const d=m-2*c+p;return d>0?(m-p)/(2*d):0};
+    pts.push({x:bx+B/2-VW/2,y:by+B/2-VH/2,
+      dx:mx+fino(sad(mx-1,my),me,sad(mx+1,my)),dy:my+fino(sad(mx,my-1),me,sad(mx,my+1))});
+  }
+  if(pts.length<4)return null;
+  const dx=mediana(pts.map(p=>p.dx)), dy=mediana(pts.map(p=>p.dy));
+  const rot=mediana(pts.map(p=>(p.x*(p.dy-dy)-p.y*(p.dx-dx))/(p.x*p.x+p.y*p.y)));
+  return {dx,dy,rot};
+}
+function olharCamera(){
+  g2.drawImage(video,0,0,VW,VH);
+  const d=g2.getImageData(0,0,VW,VH).data, atual=new Float32Array(VW*VH);
+  for(let i=0;i<atual.length;i++)atual[i]=(d[i*4]+d[i*4+1]*2+d[i*4+2])/4;
+  const t=performance.now()/1000;
+  const tapado=(x,y)=>maos.some(h=>h.caixa&&t-h.visto<.3&&x>h.caixa[0]&&x<h.caixa[2]&&y>h.caixa[1]&&y<h.caixa[3]);
+  const m=ref&&movimento(ref,atual,tapado);
+  if(!m){ref=atual;qRef.copy(cam.quaternion);return}
+  const f=(VW/2)/Math.tan(THREE.MathUtils.degToRad(65/2))*zoomCam;
+  de.set(Math.atan(m.dy/f),Math.atan(m.dx/f),m.rot);
+  cam.quaternion.copy(qRef).multiply(dq.setFromEuler(de));
+  // só troca o quadro de referência depois de andar bastante: a vista não fica escorregando
+  if(Math.hypot(m.dx,m.dy)>3||Math.abs(m.rot)>.05){ref=atual;qRef.copy(cam.quaternion)}
+}
 
 // ---------- loop ----------
 let antesT=0;
@@ -472,7 +610,7 @@ function quadro(){
   const t=performance.now()/1000, w=innerWidth, h=innerHeight;
   olhar(); cam.updateMatrixWorld();
   rastrear(t);
-  maos.forEach(m=>{m.grupo.visible=t-m.visto<.8; if(m.grupo.visible)desenhar(m); tocar(m,t)});
+  maos.forEach(m=>{m.grupo.visible=m.visto>0; m.perdida=m.grupo.visible&&t-m.visto>.2; if(m.grupo.visible&&!m.perdida)desenhar(m); ancorar(m,0); tocar(m,t)});
   const seg=Math.max(0,...maos.map(m=>m.pinca>0?(t-m.pinca)/5:0));
   fisica(Math.min(t-antesT,.033)||.016); antesT=t;
   barra.visible=seg>0; barra.scale.x=Math.min(seg,1)||.001;
@@ -485,7 +623,7 @@ function quadro(){
     cam.position.copy(base);
     if(vr) cam.position.add(new THREE.Vector3(i?.031:-.031,0,0).applyQuaternion(cam.quaternion));
     // as mãos ficam no centro da cabeça, não em cada olho
-    maos.forEach(m=>m.grupo.position.set(vr?(i?-.031:.031):0,0,0));
+    maos.forEach(m=>ancorar(m,vr?(i?-.031:.031):0));
     if(vr){
       renderer.setRenderTarget(rt); renderer.render(scene,cam); renderer.setRenderTarget(null);
       renderer.setViewport(w/2+(i?1:-1)*w*.194-lado/2,(h-lado)/2,lado,lado);
@@ -493,7 +631,7 @@ function quadro(){
     }else{renderer.setViewport(0,0,w,h); renderer.render(scene,cam)}
   }
   cam.position.copy(base);
-  maos.forEach(m=>m.grupo.position.set(0,0,0));
+  maos.forEach(m=>ancorar(m,0));
 }
 const ajustar=()=>renderer.setSize(innerWidth,innerHeight);
 addEventListener('resize',ajustar); ajustar();
