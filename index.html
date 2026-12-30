@@ -122,7 +122,7 @@ function caixa(x,y,w,h,t,fundo='#313a6b',tinta='#fff',tam=34){
   g.fillStyle=fundo; g.beginPath(); g.roundRect(x+6,y+6,w-12,h-12,22); g.fill(); g.strokeStyle='#ffffff40'; g.lineWidth=3; g.stroke();
   g.fillStyle=tinta; g.font=`bold ${tam}px system-ui`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(t,x+w/2,y+h/2);
 }
-const JOGOS=[['Basquete','basquete','🏀','#f7a35c','#8a4b2a'],['Praia: alvos','praia','🏖️','#8fd0ff','#e2c48d'],['Espaço','espaco','🪐','#14163f','#3b2167'],['Mesa 3D','mesa','🧊','#b9a7d6','#ffffff'],['Desenhar','desenho','🎨','#ff8fb1','#6d4aff'],['Bolhas','bolhas','🫧','#7ee8fa','#2f6fed'],['Jogo da velha','velha','❌','#ffd27a','#e5484d'],['Memória','memoria','🧠','#b794ff','#2f9e6e'],['Teclado','teclado','⌨️','#9aa4c7','#313a6b']];
+const JOGOS=[['Basquete','basquete','🏀','#f7a35c','#8a4b2a'],['Praia: alvos','praia','🏖️','#8fd0ff','#e2c48d'],['Espaço','espaco','🪐','#14163f','#3b2167'],['Mesa 3D','mesa','🧊','#b9a7d6','#ffffff'],['Desenhar','desenho','🎨','#ff8fb1','#6d4aff'],['Bolhas','bolhas','🫧','#7ee8fa','#2f6fed'],['Jogo da velha','velha','❌','#ffd27a','#e5484d'],['Memória','memoria','🧠','#b794ff','#2f9e6e'],['Teclado','teclado','⌨️','#9aa4c7','#313a6b'],['Toupeira','toupeira','🐹','#a8e063','#7a4f2a'],['Genius','genius','🚦','#5b5f97','#1b1f45'],['2048','n2048','🔢','#f2c14e','#c8553d'],['Contas rápidas','contas','➗','#6ee7b7','#0f766e']];
 let rol=0;
 const rolar=d=>{rol=Math.max(0,Math.min(Math.ceil(JOGOS.length/2)*200+110-500,rol+d));pintar()};
 function cartao([nome,,icone,c1,c2],i){
@@ -139,14 +139,16 @@ function pintar(){
   if(tela==='desenho'){topo();tex.needsUpdate=true;return}
   const gr=g.createLinearGradient(0,0,800,500); gr.addColorStop(0,'#1b1f45'); gr.addColorStop(1,'#3b2167'); g.fillStyle=gr; g.fillRect(0,0,800,500); topo();
   if(tela==='menu'){JOGOS.forEach(cartao);topo()}
-  if(tela==='bolhas'){caixa(0,100,800,50,'Pontos: '+pontos);g.fillStyle='#7ee8fa';g.beginPath();g.arc(bolha[0],bolha[1],48,0,7);g.fill()}
+  if(tela==='bolhas'){placarTela();if(resta()){g.fillStyle='#7ee8fa';g.beginPath();g.arc(bolha[0],bolha[1],48,0,7);g.fill()}}
   if(tela==='velha'){casas.forEach((c,i)=>caixa(205+(i%3)*130,100+(i/3|0)*130,130,130,c,'#e9ecff',c==='X'?'#e5484d':'#2f6fed',80)); if(fim)caixa(0,200,200,90,fim,'#ffc247','#152238')}
-  if(tela==='memoria')cartas.forEach((c,i)=>caixa(20+(i%4)*190,105+(i/4|0)*130,190,130,c.ok||abertas.includes(i)?c.v:'?',c.ok?'#2f9e6e':'#313a6b','#fff',60));
+  if(tela==='memoria')cartas.forEach((c,i)=>caixa(20+(i%4)*190,95+(i/4|0)*127,190,127,c.ok||abertas.includes(i)?c.v:'?',c.ok?'#2f9e6e':'#313a6b','#fff',60));
+  if(tela==='memoria'){g.fillStyle='#fff';g.font='bold 24px system-ui';g.textAlign='center';g.fillText(cartas.every(c=>c.ok)?`Completou em ${jogadas} jogadas!`:`Jogadas: ${jogadas}`,400,498-8)}
   if(tela==='teclado'){
     caixa(0,95,800,100,texto.slice(-30)+'|','#e9ecff','#152238');
     TECLAS.forEach((l,n)=>[...l].forEach((k,i)=>caixa(n*40+i*80,200+n*75,80,75,k)));
     caixa(100,425,450,75,'Espaço'); caixa(550,425,200,75,'Apagar');
   }
+  pintarExtra();
   tex.needsUpdate=true;
 }
 const novaBolha=()=>bolha=[80+Math.random()*640,200+Math.random()*240];
@@ -154,6 +156,7 @@ function abrir(n){
   if(MUNDOS[n]){sairMesa();tela=n;sumindo=performance.now();return}
   sairMesa();
   tela=n; pontos=0; texto=n==='teclado'?texto:''; fim=''; casas=Array(9).fill(''); abertas=[]; travado=false; novaBolha();
+  preparar(n);
   cartas=[...'★●▲■♥♣★●▲■♥♣'].sort(()=>Math.random()-.5).map(v=>({v}));
   if(n==='desenho'){g.fillStyle='#fff';g.fillRect(0,0,800,500)}
   pintar();
@@ -167,7 +170,7 @@ function tocou(x,y){
   }
   if(y<95){ if(x<266)abrir('menu'); else if(x>534)centralizar(); else if(tela==='desenho'){cor=(cor+1)%cores.length;pintar()} else abrir(tela); return }
   if(tela==='menu'){const i=((y-110)/128|0)*2+(x>400?1:0); if(y>=110&&JOGOS[i])abrir(JOGOS[i][1]); return}
-  if(tela==='bolhas'&&Math.hypot(x-bolha[0],y-bolha[1])<70){pontos++;novaBolha()}
+  if(tela==='bolhas'&&Math.hypot(x-bolha[0],y-bolha[1])<70&&resta()){pontos++;fimT||=performance.now()+30000;novaBolha()}
   if(tela==='velha'){
     const c=Math.floor((x-205)/130), l=Math.floor((y-100)/130), i=l*3+c;
     if(!fim&&c>=0&&c<3&&l<3&&!casas[i]){
@@ -175,14 +178,14 @@ function tocou(x,y){
       if(ganhou('X'))fim='Você ganhou';
       else{const livres=casas.map((v,k)=>v?-1:k).filter(k=>k>=0);
         if(!livres.length)fim='Empate';
-        else{casas[livres[Math.random()*livres.length|0]]='O'; if(ganhou('O'))fim='Perdeu'; else if(casas.every(v=>v))fim='Empate'}}
+        else{casas[escolher(livres)]='O'; if(ganhou('O'))fim='Perdeu'; else if(casas.every(v=>v))fim='Empate'}}
     }
   }
   if(tela==='memoria'&&!travado){
-    const i=((y-105)/130|0)*4+((x-20)/190|0), c=cartas[i];
-    if(y>105&&c&&!c.ok&&!abertas.includes(i)){
+    const i=((y-95)/127|0)*4+((x-20)/190|0), c=cartas[i];
+    if(y>95&&c&&!c.ok&&!abertas.includes(i)){
       abertas.push(i);
-      if(abertas.length===2){const [a,b]=abertas;
+      if(abertas.length===2){jogadas++;const [a,b]=abertas;
         if(cartas[a].v===cartas[b].v){cartas[a].ok=cartas[b].ok=true;abertas=[]}
         else{travado=true;const antes=cartas;setTimeout(()=>{if(antes===cartas&&tela==='memoria'){abertas=[];travado=false;pintar()}},900)}}
     }
@@ -193,6 +196,80 @@ function tocou(x,y){
     if(y>=425){if(x>=100&&x<550)texto+=' '; else if(x>=550&&x<750)texto=texto.slice(0,-1)}
   }
   pintar();
+}
+// ---------- jogos extras ----------
+let rodada=0, fimT=0, buraco=0, seq=[], passo=0, aceso=-1, grade=[], conta, jogadas=0;
+const recorde=(k,v)=>{let r=0;try{r=+localStorage.getItem('rec_'+k)||0;if(v>r){r=v;localStorage.setItem('rec_'+k,v)}}catch{}return r};
+const resta=()=>fimT?Math.max(0,Math.ceil((fimT-performance.now())/1000)):30;
+const sorte=n=>Math.random()*n|0;
+const CORES4=['#2f9e6e','#e5484d','#f2a900','#2f6fed'];
+function mostrar(){
+  const r=rodada; travado=true; passo=0;
+  seq.forEach((c,i)=>{
+    setTimeout(()=>{if(r===rodada){aceso=c;pintar()}},700+i*650);
+    setTimeout(()=>{if(r===rodada){aceso=-1;travado=i<seq.length-1;pintar()}},1100+i*650);
+  });
+}
+function nascer(){const v=[];grade.forEach((n,i)=>n||v.push(i));if(v.length)grade[v[sorte(v.length)]]=Math.random()<.9?2:4}
+function mover(dir){ // 0 esquerda, 1 direita, 2 cima, 3 baixo
+  let mudou=false;
+  for(let l=0;l<4;l++){
+    const ids=[0,1,2,3].map(k=>dir<2?l*4+k:k*4+l); if(dir%2)ids.reverse();
+    const v=ids.map(i=>grade[i]).filter(n=>n);
+    for(let k=0;k<v.length-1;k++)if(v[k]===v[k+1]){v[k]*=2;pontos+=v[k];v.splice(k+1,1)}
+    ids.forEach((i,k)=>{if(grade[i]!==(v[k]||0))mudou=true;grade[i]=v[k]||0});
+  }
+  if(mudou)nascer();
+  if(!grade.includes(0)&&!grade.some((n,i)=>(i%4<3&&n===grade[i+1])||n===grade[i+4]))fim='Fim de jogo';
+  recorde('n2048',pontos);
+}
+function novaConta(){
+  const op=['+','−','×'][sorte(3)], a=2+sorte(op==='×'?8:30), b=2+sorte(op==='×'?8:30);
+  const [x,y]=op==='−'&&b>a?[b,a]:[a,b], r=op==='+'?x+y:op==='−'?x-y:x*y;
+  const ops=new Set([r]); while(ops.size<4)ops.add(Math.abs(r+sorte(11)-5));
+  conta={t:`${x} ${op} ${y} = ?`,r,ops:[...ops].sort(()=>Math.random()-.5)};
+}
+function preparar(n){
+  rodada++; fimT=0; jogadas=0; aceso=-1;
+  if(n==='toupeira')buraco=sorte(9);
+  if(n==='genius'){seq=[sorte(4)];mostrar()}
+  if(n==='n2048'){grade=Array(16).fill(0);nascer();nascer()}
+  if(n==='contas')novaConta();
+}
+const placarTela=()=>caixa(0,95,800,60,fimT&&!resta()?`Fim! ${pontos} pontos · Recorde ${recorde(tela,pontos)}`:`Pontos: ${pontos} · Tempo: ${resta()}s`);
+function pintarExtra(){
+  if(tela==='toupeira'){placarTela();for(let i=0;i<9;i++)caixa(100+(i%3)*200,165+(i/3|0)*110,200,110,i===buraco&&resta()?'🐹':'🕳️','#7a4f2a','#fff',64)}
+  if(tela==='contas'){placarTela();caixa(0,165,800,130,conta.t,'#e9ecff','#152238',70);conta.ops.forEach((v,i)=>caixa((i%2)*400,305+(i/2|0)*95,400,95,v,'#313a6b','#fff',50))}
+  if(tela==='genius'){caixa(0,95,800,60,fim||`${travado?'Observe':'Sua vez'} · Nível ${seq.length}`);CORES4.forEach((c,i)=>{g.globalAlpha=aceso===i?1:.45;caixa(100+(i%2)*300,160+(i/2|0)*165,300,165,aceso===i?'★':'',c,'#fff',80)});g.globalAlpha=1}
+  if(tela==='n2048'){grade.forEach((n,i)=>caixa(60+(i%4)*100,100+(i/4|0)*100,100,100,n||'',n?`hsl(${40-Math.log2(n)*9},75%,48%)`:'#2a3060','#fff',n>999?30:38));
+    caixa(560,190,120,100,'▲');caixa(480,290,120,100,'◀');caixa(640,290,120,100,'▶');caixa(560,390,120,100,'▼');caixa(470,100,320,80,fim||'Pontos: '+pontos)}
+}
+function tocarExtra(x,y){
+  if(tela==='toupeira'||tela==='contas'){
+    if(fimT&&!resta())return;
+    let i=-1;
+    if(tela==='toupeira'){if(x>=100&&x<700&&y>=165)i=((y-165)/110|0)*3+((x-100)/200|0); if(i!==buraco)return; pontos++; buraco=(buraco+1+sorte(8))%9}
+    else{if(y<305)return; i=((y-305)/95|0)*2+(x>400?1:0); if(conta.ops[i]===undefined)return; pontos=Math.max(0,pontos+(conta.ops[i]===conta.r?1:-1)); novaConta()}
+    fimT||=performance.now()+30000;
+  }
+  if(tela==='genius'&&!travado&&!fim&&x>=100&&x<700&&y>=160){
+    const c=((y-160)/165|0)*2+(x>400?1:0); if(c>3)return;
+    aceso=c; const r=rodada; setTimeout(()=>{if(r===rodada){aceso=-1;pintar()}},200);
+    if(c!==seq[passo]){fim=`Errou! Nível ${seq.length} · Recorde ${recorde('genius',seq.length)}`}
+    else if(++passo===seq.length){seq.push(sorte(4));mostrar()}
+  }
+  if(tela==='n2048'&&!fim){
+    const em=(bx,by)=>x>=bx&&x<bx+120&&y>=by&&y<by+100;
+    const d=em(480,290)?0:em(640,290)?1:em(560,190)?2:em(560,390)?3:-1; if(d>=0)mover(d);
+  }
+}
+setInterval(()=>{if((tela==='toupeira'||tela==='contas'||tela==='bolhas')&&fimT)pintar()},250);
+// toupeira muda de lugar sozinha
+setInterval(()=>{if(tela==='toupeira'&&fimT&&resta()){buraco=(buraco+1+sorte(8))%9;pintar()}},1200);
+// computador da velha: ganha, bloqueia, pega o centro
+function escolher(livres){
+  for(const j of ['O','X'])for(const i of livres){casas[i]=j;const v=ganhou(j);casas[i]='';if(v)return i}
+  return livres.includes(4)&&Math.random()<.7?4:livres[sorte(livres.length)];
 }
 const barra=new THREE.Mesh(new THREE.PlaneGeometry(W,.012),new THREE.MeshBasicMaterial({color:0xffc247}));
 barra.position.y=-H/2-.02; barra.visible=false; painel.add(barra);
@@ -363,7 +440,6 @@ function criaMira(){const m=new THREE.Mesh(new THREE.RingGeometry(.004,.007,20),
 // ---------- mão realista (modelo com ossos do WebXR) ----------
 const DEDOS=['thumb','index-finger','middle-finger','ring-finger','pinky-finger'];
 const pele=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.6});
-const unha=new THREE.MeshStandardMaterial({color:0xd39a8c,roughness:.25});
 function pintarPele(malha,ossos){
   const pos=malha.geometry.attributes.position, cores=new Float32Array(pos.count*3), v=new THREE.Vector3();
   malha.updateWorldMatrix(true,false);
@@ -389,10 +465,6 @@ function carregarModelo(h,lado,fonte=0){
     for(const n of nomes){ossos[n]=raiz.getObjectByName(n); if(!ossos[n]){aviso('Mão realista incompatível: falta '+n);return}}
     raiz.updateMatrixWorld(true);
     raiz.traverse(o=>{if(o.isSkinnedMesh){o.frustumCulled=false;pintarPele(o,ossos);o.material=pele}});
-    for(const d of DEDOS){
-      const u=new THREE.Mesh(esf,unha); u.position.set(0,.0058,.011); u.scale.set(d==='thumb'?.0062:.0048,.0018,.0085); u.rotation.x=-.08;
-      ossos[d+'-tip'].add(u);
-    }
     raiz.visible=false; h.grupo.add(raiz); h.modelo[lado]={raiz,ossos};
   },undefined,e=>{if(fonte+1<FONTES.length)carregarModelo(h,lado,fonte+1); else aviso('Não deu para baixar a mão realista: '+(e?.message||'sem conexão'))});
 }
@@ -435,7 +507,6 @@ function ancorar(h,offset){
 function pintarMaos(){
   const c=new THREE.Color($('pele').value);
   pele.color.copy(c); pele.emissive.copy(c).multiplyScalar(.12); cinza.color.copy(c);
-  unha.color.copy(c).lerp(new THREE.Color(0xe8a9a0),.45);
   for(const h of maos)h.palma.material.color.copy(c);
 }
 function novaMao(){
